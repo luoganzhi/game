@@ -1332,38 +1332,6 @@ for (let i = -10; i < 50; i++) {
 // 可见距离
 const renderDistance = 30;
 
-// 开始游戏
-function startGame() {
-    const levelConfig = getLevelConfig();
-
-    // 应用关卡配置
-    document.getElementById('levelIndicator').textContent = '第 ' + currentLevel + ' 关';
-    document.getElementById('progressBar').style.background = levelConfig.progressBarColor;
-
-    // 设置终点
-    finishIndex = levelConfig.finishIndex;
-    finishX = finishIndex * step + 1.5;
-    finishGate.position.x = finishX;
-
-    // 设置速度
-    bounce.moveSpeed = -levelConfig.bounceSpeed;
-    bounce.bounceVelocity = levelConfig.bounceVelocity;
-    bounce.velocityY = levelConfig.bounceVelocity;
-
-    // 设置轨道颜色
-    colors = [...levelConfig.trackColors];
-
-    // 设置背景色
-    scene.background = new THREE.Color(levelConfig.background);
-
-    // 隐藏关卡选择,开始游戏
-    document.getElementById('levelSelectOverlay').style.display = 'none';
-    document.getElementById('startOverlay').style.display = 'none';
-    gameStarted = true;
-    ensureAudioReady();
-    playSound('start');
-}
-
 // 弹跳参数 - 同步到分割段中心
 // 分割段长度3，间隔3，总步长6
 // 分割段中心: x = index * 6 + 1.5
@@ -1704,11 +1672,32 @@ function restartGame() {
     document.getElementById('gameOverOverlay').style.display = 'none';
     document.getElementById('victoryOverlay').style.display = 'none';
 
+    // 应用关卡配置
+    document.getElementById('levelIndicator').textContent = '第 ' + currentLevel + ' 关';
+    document.getElementById('progressBar').style.background = levelConfig.progressBarColor;
+
+    // 设置终点
+    finishIndex = levelConfig.finishIndex;
+    finishX = finishIndex * step + 1.5;
+    if (finishGate) {
+        finishGate.position.x = finishX;
+    }
+
+    // 设置速度和颜色
+    bounce.moveSpeed = -levelConfig.bounceSpeed;
+    bounce.bounceVelocity = levelConfig.bounceVelocity;
+    bounce.velocityY = levelConfig.bounceVelocity;
+
+    // 设置轨道颜色
+    colors = [...levelConfig.trackColors];
+
+    // 设置背景色
+    scene.background = new THREE.Color(levelConfig.background);
+
     // 重置球的状态
     bounce.alive = true;
     bounce.moveX = -4.5;
     bounce.moveZ = 0;
-    bounce.velocityY = bounce.bounceVelocity;
     bounce.currentColor = null;
 
     // 重置球的位置和颜色
@@ -1737,8 +1726,8 @@ function restartGame() {
     // 清空雾效粒子
     for (const p of mistParticles) {
         scene.remove(p);
-        p.geometry.dispose();
-        p.material.dispose();
+        if (p.geometry) p.geometry.dispose();
+        if (p.material) p.material.dispose();
     }
     mistParticles.length = 0;
 
@@ -1755,4 +1744,9 @@ function restartGame() {
     for (let i = -10; i < 50; i++) {
         trackMarks.set(i, createTrackMark(i));
     }
+
+    // 开始游戏
+    gameStarted = true;
+    ensureAudioReady();
+    playSound('start');
 }
