@@ -3,23 +3,24 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1a1a2e);
 
 // ============ 游戏状态变量 ============
-let currentLevel = 1;
-let unlockedLevels = 1;
-let gameStarted = false;
-let score = 0;
-let combo = 0;
-let maxCombo = 0;
-let hasReachedFinish = false;
+// 使用 CONFIG 中的状态
+let currentLevel = CONFIG.currentLevel;
+let unlockedLevels = CONFIG.unlockedLevels;
+let gameStarted = CONFIG.gameStarted;
+let score = CONFIG.score;
+let combo = CONFIG.combo;
+let maxCombo = CONFIG.maxCombo;
+let hasReachedFinish = CONFIG.hasReachedFinish;
 let finishIndex = -60;
 let finishX = -361.5;
-let colors = [0xff3366, 0x33ff99, 0x3399ff, 0xffcc33, 0xff33cc, 0x33ffff, 0xff6633, 0x9933ff];
+let colors = [...LEVELS[0].trackColors];
 
 // ============ 音效系统 ============
 let audioContext = null;
 let audioEnabled = true;
 let backgroundMusic = null;
 let musicPlaying = false;
-let musicVolume = 0.3; // 背景音乐音量
+let musicVolume = AUDIO.musicVolume; // 背景音乐音量
 let musicAnalyser = null;
 let musicSource = null;
 let audioBuffer = null;
@@ -168,19 +169,12 @@ function stopBeatDetection() {
 
 // 连击系统
 function getComboResult() {
-    if (combo >= 30) {
-        return { text: 'PERFECT!', color: '#ffff00', multiplier: 3 };
-    } else if (combo >= 20) {
-        return { text: 'EXCELLENT!', color: '#ff00ff', multiplier: 2.5 };
-    } else if (combo >= 15) {
-        return { text: 'GREAT!', color: '#00ffff', multiplier: 2 };
-    } else if (combo >= 10) {
-        return { text: 'NICE!', color: '#00ff00', multiplier: 1.5 };
-    } else if (combo >= 5) {
-        return { text: 'GOOD!', color: '#ffaa00', multiplier: 1.2 };
-    } else {
-        return { text: '', color: '#ffffff', multiplier: 1 };
+    for (const level of COMBO.levels) {
+        if (combo >= level.min) {
+            return { text: level.text, color: level.color, multiplier: level.multiplier };
+        }
     }
+    return { text: '', color: '#ffffff', multiplier: 1 };
 }
 
 function showComboText(text, color) {
@@ -562,93 +556,8 @@ document.addEventListener('click', function() {
 }, { once: true });
 
 // ============ 关卡配置系统 ============
-const levels = [
-    {
-        id: 1,
-        name: '霓虹漂移',
-        subtitle: '入门关卡',
-        instructions: '<p>使用 ← → 或 A D 左右移动</p><p>踩到相同颜色的轨道继续前进</p><p>到达终点获得胜利!</p>',
-        background: 0x1a1a2e,
-        trackColors: [0xff3366, 0x33ff99, 0x3399ff, 0xffcc33, 0xff33cc, 0x33ffff, 0xff6633, 0x9933ff],
-        ballStartColor: 0xff3366,
-        gateColor: 0x33ff99,
-        progressBarColor: 'linear-gradient(90deg, #ff3366, #33ff99)',
-        bounceSpeed: 0.1,
-        bounceVelocity: 0.18,
-        finishIndex: -60,
-        jumpFreq: [280, 420],
-        jumpFilterFreq: 2000,
-        colorChangeNotes: [659, 784, 988, 1319],
-    },
-    {
-        id: 2,
-        name: '深海潜行',
-        subtitle: '冰凉深邃',
-        instructions: '<p>使用 ← → 或 A D 左右移动</p><p>保持冷静,穿越深海!</p><p>到达终点获得胜利!</p>',
-        background: 0x0a1628,
-        trackColors: [0x0033cc, 0x00ffff, 0x6633ff, 0x00ff88, 0xff00ff, 0xff6600, 0x00ccff, 0xffff00],
-        ballStartColor: 0x00ffff,
-        gateColor: 0x00ff88,
-        progressBarColor: 'linear-gradient(90deg, #0066cc, #00ffcc)',
-        bounceSpeed: 0.1,
-        bounceVelocity: 0.18,
-        finishIndex: -70,
-        jumpFreq: [320, 480],
-        jumpFilterFreq: 2400,
-        colorChangeNotes: [528, 660, 792, 1056],
-    },
-    {
-        id: 3,
-        name: '烈焰风暴',
-        subtitle: '炽热激情',
-        instructions: '<p>使用 ← → 或 A D 左右移动</p><p>穿越烈焰,不要停下!</p><p>到达终点获得胜利!</p>',
-        background: 0x1a0a0a,
-        trackColors: [0xff3300, 0xff6600, 0xff9900, 0xffcc00, 0xff0033, 0xff3300, 0xcc3300, 0xff6600],
-        ballStartColor: 0xff6600,
-        gateColor: 0xffcc00,
-        progressBarColor: 'linear-gradient(90deg, #ff3300, #ffcc00)',
-        bounceSpeed: 0.1,
-        bounceVelocity: 0.18,
-        finishIndex: -75,
-        jumpFreq: [350, 525],
-        jumpFilterFreq: 2800,
-        colorChangeNotes: [659, 784, 988, 1319],
-    },
-    {
-        id: 4,
-        name: '星空漫游',
-        subtitle: '梦幻深邃',
-        instructions: '<p>使用 ← → 或 A D 左右移动</p><p>漫游星空,探索宇宙!</p><p>到达终点获得胜利!</p>',
-        background: 0x0a0a1a,
-        trackColors: [0x9933ff, 0xff00ff, 0x6600ff, 0xff3399, 0x3399ff, 0x9933ff, 0xff00cc, 0x6600cc],
-        ballStartColor: 0xff00ff,
-        gateColor: 0xff99ff,
-        progressBarColor: 'linear-gradient(90deg, #9933ff, #ff00ff)',
-        bounceSpeed: 0.1,
-        bounceVelocity: 0.18,
-        finishIndex: -80,
-        jumpFreq: [300, 450],
-        jumpFilterFreq: 2200,
-        colorChangeNotes: [587, 740, 880, 1175],
-    },
-    {
-        id: 5,
-        name: '极光幻境',
-        subtitle: '神秘空灵',
-        instructions: '<p>使用 ← → 或 A D 左右移动</p><p>穿越极光,抵达彼岸!</p><p>到达终点获得胜利!</p>',
-        background: 0x0a1a1a,
-        trackColors: [0x00ff99, 0x00ffcc, 0x00ff66, 0x33ffcc, 0x00cc99, 0x66ffcc, 0x00ff99, 0x33ff99],
-        ballStartColor: 0x00ffcc,
-        gateColor: 0x99ffcc,
-        progressBarColor: 'linear-gradient(90deg, #00ff99, #00ffcc)',
-        bounceSpeed: 0.1,
-        bounceVelocity: 0.18,
-        finishIndex: -85,
-        jumpFreq: [260, 390],
-        jumpFilterFreq: 1800,
-        colorChangeNotes: [495, 587, 740, 880],
-    }
-];
+// 使用 config.js 中定义的 LEVELS
+const levels = LEVELS;
 
 // 加载保存的进度
 function loadProgress() {
@@ -1397,9 +1306,9 @@ function createParticles(position, color) {
 // 轨道分割 - 断开的长条，无限生成
 const trackMarks = new Map();
 const trackInfo = new Map(); // 记录轨道信息
-const markLength = 3;
-const gap = 3;
-const step = markLength + gap;
+const markLength = TRACK.markLength;
+const gap = TRACK.gap;
+const step = TRACK.step;
 
 // 判断轨道是否拆分（避免连续两个不拆分）
 function isTrackSplit(idx) {
@@ -1619,13 +1528,13 @@ function startGame() {
 // 分割段中心: x = index * 6 + 1.5
 // 负方向分割段中心: -4.5 (index -1), -10.5 (index -2)...
 let bounce = {
-    velocityY: 0.18,
-    gravity: 0.006,
-    trackY: 0.05,
-    trackHeight: 0.1,
-    bounceVelocity: 0.18,
+    velocityY: PHYSICS.defaultBounceVelocity,
+    gravity: PHYSICS.gravity,
+    trackY: PHYSICS.trackY,
+    trackHeight: PHYSICS.trackHeight,
+    bounceVelocity: PHYSICS.defaultBounceVelocity,
     moveX: -4.5,  // 从分割段中心开始(index -1)
-    moveSpeed: -0.1,
+    moveSpeed: PHYSICS.defaultMoveSpeed,
     moveZ: 0,  // Z轴位置
     alive: true,
     currentColor: null  // 当前球颜色
@@ -1731,7 +1640,7 @@ document.addEventListener('mouseup', () => {
 });
 
 // 键盘控制 - Z轴方向移动（固定位置）
-const zPositions = [-1.6, 0, 1.6];  // 左、中、右三个固定位置
+const zPositions = Z_POSITIONS;  // 左、中、右三个固定位置
 let canSwitchZ = true;  // 防止连续切换
 
 document.addEventListener('keydown', (e) => {
