@@ -118,6 +118,51 @@
         .btn-secondary:hover {
             transform: scale(1.05);
         }
+        /* Combo Text */
+        #comboText {
+            position: fixed;
+            top: 12%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 56px;
+            font-weight: bold;
+            font-family: Arial, sans-serif;
+            pointer-events: none;
+            opacity: 0;
+            z-index: 200;
+            text-shadow: 0 0 30px currentColor, 0 0 60px currentColor;
+            letter-spacing: 4px;
+        }
+        #comboText.show {
+            animation: comboShow 1s ease-out forwards;
+        }
+        @keyframes comboShow {
+            0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+            15% { opacity: 1; transform: translate(-50%, -50%) scale(1.4); }
+            30% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+        }
+        #comboCount {
+            position: fixed;
+            top: 18%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 24px;
+            font-family: Arial, sans-serif;
+            pointer-events: none;
+            opacity: 0;
+            z-index: 199;
+            color: #ffffff;
+            text-shadow: 0 0 10px currentColor;
+        }
+        #comboCount.show {
+            animation: comboCountShow 1s ease-out forwards;
+        }
+        @keyframes comboCountShow {
+            0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+            15% { opacity: 1; transform: translate(-50%, -50%) scale(1.2); }
+            100% { opacity: 0; transform: translate(-50%, -50%) translateY(20px); }
+        }
         @keyframes pulse {
             0%, 100% { box-shadow: 0 0 30px rgba(255,51,102,0.5); }
             50% { box-shadow: 0 0 50px rgba(255,51,102,0.8); }
@@ -200,10 +245,49 @@
             display: flex;
             gap: 20px;
         }
+        /* 移动端触控按钮 */
+        #touchControls {
+            display: none;
+            position: fixed;
+            bottom: 30px;
+            left: 0;
+            right: 0;
+            justify-content: space-between;
+            padding: 0 20px;
+            z-index: 100;
+            pointer-events: none;
+        }
+        .touch-btn {
+            width: 80px;
+            height: 80px;
+            background: rgba(255, 255, 255, 0.15);
+            border: 3px solid rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+            color: white;
+            font-size: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        .touch-btn:active {
+            background: rgba(255, 255, 255, 0.35);
+            transform: scale(0.95);
+        }
+        @media (max-width: 768px) {
+            #touchControls {
+                display: flex;
+            }
+        }
     </style>
 </head>
 <body>
     <div id="score">积分: 0</div>
+    <div id="comboText"></div>
+    <div id="comboCount"></div>
     <div id="levelIndicator">第 1 关</div>
     <div id="progress"><div id="progressBar"></div></div>
     <div id="distance">距离终点: --</div>
@@ -272,6 +356,12 @@
             <button class="btn-primary" onclick="nextLevel()">下一关</button>
         </div>
         <button class="btn-secondary" onclick="showLevelSelect()">选择关卡</button>
+    </div>
+
+    <!-- 移动端触控按钮 -->
+    <div id="touchControls">
+        <div id="touchLeft" class="touch-btn">◀</div>
+        <div id="touchRight" class="touch-btn">▶</div>
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>

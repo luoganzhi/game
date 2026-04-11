@@ -7,6 +7,8 @@ let currentLevel = 1;
 let unlockedLevels = 1;
 let gameStarted = false;
 let score = 0;
+let combo = 0;
+let maxCombo = 0;
 let hasReachedFinish = false;
 let finishIndex = -60;
 let finishX = -361.5;
@@ -15,6 +17,16 @@ let colors = [0xff3366, 0x33ff99, 0x3399ff, 0xffcc33, 0xff33cc, 0x33ffff, 0xff66
 // ============ 音效系统 ============
 let audioContext = null;
 let audioEnabled = true;
+let backgroundMusic = null;
+let musicPlaying = false;
+let musicVolume = 0.3; // 背景音乐音量
+let musicAnalyser = null;
+let musicSource = null;
+let audioBuffer = null;
+let beatDetector = null;
+let lastBeatTime = 0;
+let beatInterval = 0;
+let onBeatCallbacks = [];
 
 function initAudio() {
     try {
@@ -24,10 +36,226 @@ function initAudio() {
         if (audioContext.state === 'suspended') {
             audioContext.resume();
         }
+        // 创建音频分析器
+        musicAnalyser = audioContext.createAnalyser();
+        musicAnalyser.fftSize = 256;
+        musicAnalyser.smoothingTimeConstant = 0.8;
+        // 加载背景音乐
+        loadBackgroundMusic();
     } catch (e) {
         console.log('Web Audio API not supported');
         audioEnabled = false;
     }
+}
+
+function loadBackgroundMusic() {
+    try {
+        backgroundMusic = new Audio('the_mountain-synthwave-for-games-147920.mp3');
+        backgroundMusic.loop = true; // 循环播放
+        backgroundMusic.volume = musicVolume;
+        backgroundMusic.addEventListener('canplay', () => {
+            console.log('Background music loaded');
+        });
+        backgroundMusic.addEventListener('error', (e) => {
+            console.log('Failed to load background music:', e);
+        });
+    } catch (e) {
+        console.log('Could not create audio element:', e);
+    }
+}
+
+function playBackgroundMusic() {
+    if (!backgroundMusic || musicPlaying) return;
+    try {
+        // 如果还没有连接分析器，建立连接
+        if (!musicSource && audioContext) {
+            musicSource = audioContext.createMediaElementSource(backgroundMusic);
+            musicSource.connect(musicAnalyser);
+            musicAnalyser.connect(audioContext.destination);
+        }
+        backgroundMusic.currentTime = 8; // 跳过前奏，直接进入高潮部分
+        backgroundMusic.play().then(() => {
+            musicPlaying = true;
+            startBeatDetection();
+            console.log('Background music started');
+        }).catch(e => {
+            console.log('Could not play background music:', e);
+        });
+    } catch (e) {
+        console.log('Play error:', e);
+    }
+}
+
+function stopBackgroundMusic() {
+    if (!backgroundMusic || !musicPlaying) return;
+    try {
+        stopBeatDetection();
+        backgroundMusic.pause();
+        backgroundMusic.currentTime = 0;
+        musicPlaying = false;
+    } catch (e) {
+        console.log('Stop error:', e);
+    }
+}
+
+// 节拍检测
+let energyHistory = [];
+const ENERGY_HISTORY_SIZE = 30;
+
+function detectBeat() {
+    if (!musicAnalyser || !musicPlaying) return false;
+
+    const bufferLength = musicAnalyser.frequencyBinCount;
+    const dataArray = new Uint8Array(bufferLength);
+    musicAnalyser.getByteFrequencyData(dataArray);
+
+    // 计算整体能量
+    let totalEnergy = 0;
+    for (let i = 0; i < bufferLength; i++) {
+        totalEnergy += dataArray[i];
+    }
+    totalEnergy /= bufferLength;
+
+    // 更新能量历史
+    energyHistory.push(totalEnergy);
+    if (energyHistory.length > ENERGY_HISTORY_SIZE) {
+        energyHistory.shift();
+    }
+
+    // 计算平均能量
+    const avgEnergy = energyHistory.reduce((a, b) => a + b, 0) / energyHistory.length;
+
+    const now = performance.now();
+    const timeSinceLastBeat = now - lastBeatTime;
+
+    // 检测节拍：能量突然增加到平均值的1.5倍以上
+    const beatThreshold = avgEnergy * 1.4;
+    if (totalEnergy > beatThreshold && totalEnergy > 80 && timeSinceLastBeat > 180) {
+        lastBeatTime = now;
+        return true;
+    }
+    return false;
+}
+
+// 注册节拍回调
+function onBeat(callback) {
+    onBeatCallbacks.push(callback);
+}
+
+// 节拍检测循环
+let beatCheckId = null;
+function startBeatDetection() {
+    if (beatCheckId) return;
+    // 注册视觉节拍回调
+    onBeatCallbacks.push(onBeatVisual);
+    function check() {
+        if (detectBeat()) {
+            onBeatCallbacks.forEach(cb => cb());
+        }
+        if (musicPlaying) {
+            beatCheckId = requestAnimationFrame(check);
+        }
+    }
+    check();
+}
+
+function stopBeatDetection() {
+    if (beatCheckId) {
+        cancelAnimationFrame(beatCheckId);
+        beatCheckId = null;
+    }
+}
+
+// 连击系统
+function getComboResult() {
+    if (combo >= 30) {
+        return { text: 'PERFECT!', color: '#ffff00', multiplier: 3 };
+    } else if (combo >= 20) {
+        return { text: 'EXCELLENT!', color: '#ff00ff', multiplier: 2.5 };
+    } else if (combo >= 15) {
+        return { text: 'GREAT!', color: '#00ffff', multiplier: 2 };
+    } else if (combo >= 10) {
+        return { text: 'NICE!', color: '#00ff00', multiplier: 1.5 };
+    } else if (combo >= 5) {
+        return { text: 'GOOD!', color: '#ffaa00', multiplier: 1.2 };
+    } else {
+        return { text: '', color: '#ffffff', multiplier: 1 };
+    }
+}
+
+function showComboText(text, color) {
+    const comboTextEl = document.getElementById('comboText');
+    const comboCountEl = document.getElementById('comboCount');
+    if (!comboTextEl || !text) return;
+
+    // 显示文字特效
+    comboTextEl.innerHTML = text;
+    comboTextEl.style.color = color;
+
+    // 移除旧的动画类
+    comboTextEl.classList.remove('show');
+    void comboTextEl.offsetWidth;
+    comboTextEl.classList.add('show');
+
+    // 显示连击数
+    if (comboCountEl) {
+        comboCountEl.innerHTML = combo + 'x COMBO';
+        comboCountEl.classList.remove('show');
+        void comboCountEl.offsetWidth;
+        comboCountEl.classList.add('show');
+    }
+
+    // 粒子炸开效果
+    createComboExplosion(color);
+}
+
+function createComboExplosion(color) {
+    const screenCenter = new THREE.Vector3(0, 2, 0);
+    const particleCount = 30;
+
+    for (let i = 0; i < particleCount; i++) {
+        const particle = new THREE.Mesh(
+            new THREE.SphereGeometry(0.15, 8, 8),
+            new THREE.MeshBasicMaterial({
+                color: new THREE.Color(color),
+                transparent: true,
+                opacity: 1,
+                blending: THREE.AdditiveBlending
+            })
+        );
+
+        particle.position.copy(screenCenter);
+
+        // 随机方向炸开
+        const angle = Math.random() * Math.PI * 2;
+        const elevation = (Math.random() - 0.3) * Math.PI;
+        const speed = 0.2 + Math.random() * 0.3;
+
+        particle.userData.velocity = new THREE.Vector3(
+            Math.cos(angle) * Math.cos(elevation) * speed,
+            Math.sin(elevation) * speed + 0.1,
+            Math.sin(angle) * Math.cos(elevation) * speed
+        );
+        particle.userData.life = 1.0;
+        particle.userData.decay = 0.02 + Math.random() * 0.02;
+
+        scene.add(particle);
+        particleObjects.push(particle);
+    }
+}
+
+function resetCombo() {
+    combo = 0;
+    maxCombo = 0;
+}
+
+// 节拍视觉效果
+let beatFlash = 0; // 节拍时的光效强度
+let beatParticle = false; // 节拍时是否触发粒子
+
+function onBeatVisual() {
+    beatFlash = 1.0;
+    beatParticle = true;
 }
 
 function ensureAudioReady() {
@@ -315,11 +543,7 @@ function setupLevelCardListeners() {
             e.preventDefault();
             e.stopPropagation();
             const level = index + 1;
-            if (level <= unlockedLevels) {
-                selectLevel(level);
-            } else {
-                alert('请先通关前一关!');
-            }
+            selectLevel(level);
         });
     });
 }
@@ -362,12 +586,12 @@ const levels = [
         subtitle: '冰凉深邃',
         instructions: '<p>使用 ← → 或 A D 左右移动</p><p>保持冷静,穿越深海!</p><p>到达终点获得胜利!</p>',
         background: 0x0a1628,
-        trackColors: [0x0066cc, 0x00cccc, 0x0099cc, 0x00ffcc, 0x3366ff, 0x00ccff, 0x0066ff, 0x00ff99],
-        ballStartColor: 0x00ccff,
-        gateColor: 0x00ffcc,
+        trackColors: [0x0033cc, 0x00ffff, 0x6633ff, 0x00ff88, 0xff00ff, 0xff6600, 0x00ccff, 0xffff00],
+        ballStartColor: 0x00ffff,
+        gateColor: 0x00ff88,
         progressBarColor: 'linear-gradient(90deg, #0066cc, #00ffcc)',
-        bounceSpeed: 0.12,
-        bounceVelocity: 0.2,
+        bounceSpeed: 0.1,
+        bounceVelocity: 0.18,
         finishIndex: -70,
         jumpFreq: [320, 480],
         jumpFilterFreq: 2400,
@@ -383,8 +607,8 @@ const levels = [
         ballStartColor: 0xff6600,
         gateColor: 0xffcc00,
         progressBarColor: 'linear-gradient(90deg, #ff3300, #ffcc00)',
-        bounceSpeed: 0.14,
-        bounceVelocity: 0.22,
+        bounceSpeed: 0.1,
+        bounceVelocity: 0.18,
         finishIndex: -75,
         jumpFreq: [350, 525],
         jumpFilterFreq: 2800,
@@ -400,8 +624,8 @@ const levels = [
         ballStartColor: 0xff00ff,
         gateColor: 0xff99ff,
         progressBarColor: 'linear-gradient(90deg, #9933ff, #ff00ff)',
-        bounceSpeed: 0.13,
-        bounceVelocity: 0.21,
+        bounceSpeed: 0.1,
+        bounceVelocity: 0.18,
         finishIndex: -80,
         jumpFreq: [300, 450],
         jumpFilterFreq: 2200,
@@ -417,8 +641,8 @@ const levels = [
         ballStartColor: 0x00ffcc,
         gateColor: 0x99ffcc,
         progressBarColor: 'linear-gradient(90deg, #00ff99, #00ffcc)',
-        bounceSpeed: 0.11,
-        bounceVelocity: 0.19,
+        bounceSpeed: 0.1,
+        bounceVelocity: 0.18,
         finishIndex: -85,
         jumpFreq: [260, 390],
         jumpFilterFreq: 1800,
@@ -466,19 +690,21 @@ function showLevelSelect() {
     document.getElementById('startOverlay').style.display = 'none';
     document.getElementById('gameOverOverlay').style.display = 'none';
     document.getElementById('victoryOverlay').style.display = 'none';
+    gameStarted = false;
+    updateTouchControlsVisibility();
 }
 
 // 选择关卡
 function selectLevel(level) {
-    if (level > unlockedLevels) {
-        return;
-    }
     currentLevel = level;
     const levelConfig = levels[level - 1];
     if (!levelConfig) {
         console.error('Level config not found for level', level);
         return;
     }
+
+    // 更新轨道颜色
+    colors = [...levelConfig.trackColors];
 
     // 更新开始界面
     const levelTitle = document.getElementById('levelTitle');
@@ -494,86 +720,6 @@ function selectLevel(level) {
     const startOverlay = document.getElementById('startOverlay');
     if (levelSelectOverlay) levelSelectOverlay.style.display = 'none';
     if (startOverlay) startOverlay.style.display = 'flex';
-}
-
-// 开始游戏
-function startGame() {
-    const levelConfig = getLevelConfig();
-
-    // 应用关卡配置
-    document.getElementById('levelIndicator').textContent = '第 ' + currentLevel + ' 关';
-    document.getElementById('progressBar').style.background = levelConfig.progressBarColor;
-
-    // 设置终点
-    finishIndex = levelConfig.finishIndex;
-    finishX = finishIndex * step + 1.5;
-    if (finishGate) {
-        finishGate.position.x = finishX;
-    }
-
-    // 设置速度和颜色
-    bounce.moveSpeed = -levelConfig.bounceSpeed;
-    bounce.bounceVelocity = levelConfig.bounceVelocity;
-    bounce.velocityY = levelConfig.bounceVelocity;
-
-    // 设置轨道颜色
-    colors = [...levelConfig.trackColors];
-
-    // 设置背景色
-    scene.background = new THREE.Color(levelConfig.background);
-
-    // 重置球的位置和颜色
-    bounce.alive = true;
-    bounce.moveX = -4.5;
-    bounce.moveZ = 0;
-    bounce.currentColor = null;
-    sphere.position.set(-4.5, 1, 0);
-    sphere.material.color.setHex(levelConfig.ballStartColor);
-
-    // 重置积分
-    score = 0;
-    hasReachedFinish = false;
-
-    // 清空所有粒子和轨迹
-    for (const obj of particleObjects) {
-        scene.remove(obj);
-        if (obj.geometry) obj.geometry.dispose();
-        if (obj.material) obj.material.dispose();
-    }
-    particleObjects.length = 0;
-
-    trailHistory.length = 0;
-    if (sphereTrailMesh) {
-        sphereTrailMesh.visible = false;
-        trailGlowMesh.visible = false;
-    }
-
-    for (const p of mistParticles) {
-        scene.remove(p);
-        if (p.geometry) p.geometry.dispose();
-        if (p.material) p.material.dispose();
-    }
-    mistParticles.length = 0;
-
-    // 重新生成轨道
-    for (const [index, trackData] of trackMarks) {
-        trackData.meshes.forEach(mark => {
-            scene.remove(mark);
-            mark.geometry.dispose();
-        });
-    }
-    trackMarks.clear();
-    trackInfo.clear();
-
-    for (let i = -10; i < 50; i++) {
-        trackMarks.set(i, createTrackMark(i));
-    }
-
-    // 隐藏开始界面,开始游戏
-    document.getElementById('startOverlay').style.display = 'none';
-    gameStarted = true;
-    ensureAudioReady();
-    playSound('start');
 }
 
 // 下一关
@@ -626,6 +772,7 @@ scene.add(sphere);
 
 // 粒子效果系统 - 使用GSAP
 const particleObjects = [];
+const trailHistory = [];
 
 // ============ 运行时梦幻特效 ============
 
@@ -636,6 +783,8 @@ const maxTrailParticles = 50;
 // 朦胧光晕
 let sphereGlowMesh = null;
 let sphereGlowLight = null;
+let sphereTrailMesh = null;
+let trailGlowMesh = null;
 
 // 环绕星尘
 const orbitStars = [];
@@ -866,20 +1015,70 @@ function updateRunningEffects(time) {
 
     // 更新球体光晕
     if (sphereGlowMesh) {
-        const intensity = 0.8 + Math.abs(bounce.velocityY) * 8;
-        sphereGlowLight.intensity = Math.min(3, intensity);
+        const intensity = 0.8 + Math.abs(bounce.velocityY) * 8 + beatFlash * 2;
+        sphereGlowLight.intensity = Math.min(4, intensity);
         sphereGlowLight.color.set(currentColor);
 
         for (let i = 0; i < sphereGlowMesh.length; i++) {
             sphereGlowMesh[i].material.color.set(currentColor);
-            const pulse = 1 + Math.sin(time * 3 + i) * 0.1;
+            const pulse = 1 + Math.sin(time * 3 + i) * 0.1 + beatFlash * 0.3;
             sphereGlowMesh[i].scale.setScalar(pulse);
         }
+    }
+
+    // 节拍闪光衰减
+    if (beatFlash > 0) {
+        beatFlash -= 0.08;
+        if (beatFlash < 0) beatFlash = 0;
     }
 
     // 生成雾效粒子
     if (Math.random() < 0.15) {
         spawnMistParticle(new THREE.Color(currentColor));
+    }
+
+    // 节拍时触发额外粒子效果
+    if (beatParticle && sphere) {
+        beatParticle = false;
+        // 在球周围产生一圈粒子
+        for (let i = 0; i < 8; i++) {
+            const angle = (i / 8) * Math.PI * 2;
+            const p = new THREE.Mesh(
+                new THREE.SphereGeometry(0.1, 8, 8),
+                new THREE.MeshBasicMaterial({
+                    color: currentColor,
+                    transparent: true,
+                    opacity: 0.8,
+                    blending: THREE.AdditiveBlending
+                })
+            );
+            p.position.set(
+                sphere.position.x + Math.cos(angle) * 0.5,
+                sphere.position.y + Math.sin(angle) * 0.5,
+                sphere.position.z + Math.sin(angle) * 0.5
+            );
+            scene.add(p);
+            particleObjects.push(p);
+        }
+    }
+
+    // 更新炸开粒子
+    for (let i = particleObjects.length - 1; i >= 0; i--) {
+        const p = particleObjects[i];
+        if (p.userData.velocity) {
+            p.position.add(p.userData.velocity);
+            p.userData.velocity.y -= 0.008; // 重力
+            p.userData.life -= p.userData.decay;
+            p.material.opacity = p.userData.life;
+            p.scale.setScalar(p.userData.life);
+
+            if (p.userData.life <= 0) {
+                scene.remove(p);
+                if (p.geometry) p.geometry.dispose();
+                if (p.material) p.material.dispose();
+                particleObjects.splice(i, 1);
+            }
+        }
     }
 }
 
@@ -1343,7 +1542,9 @@ function startGame() {
     // 设置终点
     finishIndex = levelConfig.finishIndex;
     finishX = finishIndex * step + 1.5;
-    finishGate.position.x = finishX;
+    if (finishGate) {
+        finishGate.position.x = finishX;
+    }
 
     // 设置速度
     bounce.moveSpeed = -levelConfig.bounceSpeed;
@@ -1356,12 +1557,61 @@ function startGame() {
     // 设置背景色
     scene.background = new THREE.Color(levelConfig.background);
 
-    // 隐藏关卡选择,开始游戏
+    // 重置球的位置和颜色
+    bounce.alive = true;
+    bounce.moveX = -4.5;
+    bounce.moveZ = 0;
+    bounce.currentColor = null;
+    sphere.position.set(-4.5, 1, 0);
+    sphere.material.color.setHex(levelConfig.ballStartColor);
+
+    // 重置积分
+    score = 0;
+    hasReachedFinish = false;
+
+    // 清空所有粒子和轨迹
+    for (const obj of particleObjects) {
+        scene.remove(obj);
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) obj.material.dispose();
+    }
+    particleObjects.length = 0;
+
+    trailHistory.length = 0;
+    if (sphereTrailMesh) {
+        sphereTrailMesh.visible = false;
+        trailGlowMesh.visible = false;
+    }
+
+    for (const p of mistParticles) {
+        scene.remove(p);
+        if (p.geometry) p.geometry.dispose();
+        if (p.material) p.material.dispose();
+    }
+    mistParticles.length = 0;
+
+    // 重新生成轨道
+    for (const [index, trackData] of trackMarks) {
+        trackData.meshes.forEach(mark => {
+            scene.remove(mark);
+            mark.geometry.dispose();
+        });
+    }
+    trackMarks.clear();
+    trackInfo.clear();
+
+    for (let i = -10; i < 50; i++) {
+        trackMarks.set(i, createTrackMark(i));
+    }
+
+    // 隐藏开始界面,开始游戏
     document.getElementById('levelSelectOverlay').style.display = 'none';
     document.getElementById('startOverlay').style.display = 'none';
     gameStarted = true;
+    updateTouchControlsVisibility();
     ensureAudioReady();
     playSound('start');
+    playBackgroundMusic();
 }
 
 // 弹跳参数 - 同步到分割段中心
@@ -1519,6 +1769,62 @@ document.addEventListener('wheel', (e) => {
     camera.position.z = Math.max(3, Math.min(15, camera.position.z));
 });
 
+// 移动端触控按钮
+const touchLeft = document.getElementById('touchLeft');
+const touchRight = document.getElementById('touchRight');
+
+function handleTouchMove(direction) {
+    if (!canSwitchZ) return;
+    const currentIndex = zPositions.indexOf(bounce.moveZ);
+    if (currentIndex === -1) {
+        bounce.moveZ = 0;
+        return;
+    }
+    if (direction === 'left') {
+        const newIndex = Math.min(currentIndex + 1, zPositions.length - 1);
+        bounce.moveZ = zPositions[newIndex];
+    } else if (direction === 'right') {
+        const newIndex = Math.max(currentIndex - 1, 0);
+        bounce.moveZ = zPositions[newIndex];
+    }
+    canSwitchZ = false;
+}
+
+function handleTouchEnd() {
+    canSwitchZ = true;
+}
+
+if (touchLeft) {
+    touchLeft.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        handleTouchMove('left');
+    });
+    touchLeft.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        handleTouchEnd();
+    });
+}
+
+if (touchRight) {
+    touchRight.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        handleTouchMove('right');
+    });
+    touchRight.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        handleTouchEnd();
+    });
+}
+
+// 隐藏移动端按钮在非游戏状态
+function updateTouchControlsVisibility() {
+    if (touchLeft && touchRight) {
+        const visible = gameStarted;
+        touchLeft.style.display = visible ? 'flex' : 'none';
+        touchRight.style.display = visible ? 'flex' : 'none';
+    }
+}
+
 // 窗口大小调整
 window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -1603,6 +1909,8 @@ function animate() {
                         document.getElementById('finalScore').textContent = score;
                         document.getElementById('gameOverOverlay').style.display = 'flex';
                         playSound('death'); // 死亡音效
+                        stopBackgroundMusic(); // 停止背景音乐
+                        resetCombo(); // 重置连击
                     } else if (trackColor !== bounce.currentColor) {
                         // 变色且没死亡，添加粒子效果
                         const color = new THREE.Color(trackColor);
@@ -1612,7 +1920,13 @@ function animate() {
                     }
                     bounce.currentColor = trackColor;
                     // 计分：每成功跳跃一次+10分
-                    score += 10;
+                    combo++;
+                    if (combo > maxCombo) maxCombo = combo;
+                    const comboResult = getComboResult();
+                    const multiplier = comboResult.multiplier;
+                    const comboScore = 10 * multiplier;
+                    score += comboScore;
+                    showComboText(comboResult.text, comboResult.color);
                 }
             } else {
                 // 不拆分的轨道：变色但不死亡
@@ -1626,7 +1940,13 @@ function animate() {
                 bounce.currentColor = trackColor;
                 sphere.material.color.set(trackColor);
                 // 计分：每成功跳跃一次+10分
-                score += 10;
+                combo++;
+                if (combo > maxCombo) maxCombo = combo;
+                const comboResult = getComboResult();
+                const multiplier = comboResult.multiplier;
+                const comboScore = 10 * multiplier;
+                score += comboScore;
+                showComboText(comboResult.text, comboResult.color);
             }
 
             // 检查是否到达终点
@@ -1640,6 +1960,7 @@ function animate() {
                 // 通关粒子效果
                 createParticles(sphere.position.clone(), new THREE.Color(getLevelConfig().gateColor));
                 playSound('victory'); // 胜利音效
+                stopBackgroundMusic(); // 停止背景音乐
 
                 // 解锁下一关
                 if (currentLevel >= unlockedLevels && currentLevel < levels.length) {
@@ -1664,7 +1985,7 @@ function animate() {
     const progress = Math.min(100, (traveledDistance / totalDistance) * 100);
     const remainingDistance = Math.max(0, finishIndex - currentIndex + 1);
 
-    document.getElementById('score').textContent = '积分: ' + score;
+    document.getElementById('score').textContent = '积分: ' + score + (combo >= 5 ? ' | ' + combo + 'x连击' : '');
     document.getElementById('distance').textContent = '距离终点: ' + remainingDistance + ' 步';
     document.getElementById('progressBar').style.width = progress + '%';
 
@@ -1703,6 +2024,8 @@ function restartGame() {
     // 隐藏所有overlay
     document.getElementById('gameOverOverlay').style.display = 'none';
     document.getElementById('victoryOverlay').style.display = 'none';
+    gameStarted = true;
+    updateTouchControlsVisibility();
 
     // 重置球的状态
     bounce.alive = true;
@@ -1718,6 +2041,9 @@ function restartGame() {
     // 重置积分
     score = 0;
     hasReachedFinish = false;
+
+    // 更新当前关卡的轨道颜色
+    colors = [...levelConfig.trackColors];
 
     // 清空粒子
     for (const obj of particleObjects) {
@@ -1755,4 +2081,7 @@ function restartGame() {
     for (let i = -10; i < 50; i++) {
         trackMarks.set(i, createTrackMark(i));
     }
+
+    // 重新播放背景音乐
+    playBackgroundMusic();
 }
